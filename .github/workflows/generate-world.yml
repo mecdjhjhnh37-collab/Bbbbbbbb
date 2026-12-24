@@ -1,0 +1,58 @@
+name: Generate Minecraft World
+
+on:
+  workflow_dispatch:
+    inputs:
+      bbox:
+        description: "الإحداثيات (min_lat,min_lng,max_lat,max_lng)"
+        required: true
+        default: "33.5100,36.2900,33.5150,36.2960"
+      terrain:
+        description: "تفعيل التضاريس ثلاثية الأبعاد (true/false)"
+        required: false
+        default: "true"
+      land_cover:
+        description: "تفعيل الغطاء النباتي (true/false)"
+        required: false
+        default: "true"
+
+jobs:
+  build-world:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Arnis
+        uses: actions/checkout@v4
+        with:
+          repository: louis-e/arnis
+          path: arnis-src
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Arnis CLI
+        working-directory: arnis-src
+        run: cargo build --release --no-default-features
+
+      - name: Generate Minecraft World
+        working-directory: arnis-src
+        run: |
+          mkdir -p world-output
+          ARGS="--bbox=${{ inputs.bbox }} --output-dir=./world-output"
+          if [ "${{ inputs.terrain }}" = "true" ]; then
+            ARGS="$ARGS --terrain"
+          fi
+          if [ "${{ inputs.land_cover }}" = "true" ]; then
+            ARGS="$ARGS --land-cover"
+          fi
+          ./target/release/arnis $ARGS
+
+      - name: Zip Generated World
+        run: zip -r minecraft-world.zip arnis-src/world-output
+
+      - name: Upload World Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: minecraft-world
+          path: minecraft-world.zip
+          retention-days: 7
