@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Map2MC — تحويل الخريطة إلى عالم ماين كرافت</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #161d24;
+      --border: #26313c;
+      --accent: #38d367;
+      --accent-hover: #2eb858;
+      --text: #f0f4f8;
+      --muted: #8b9bb0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      width: 370px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      z-index: 1000;
+      overflow-y: auto;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      background: linear-gradient(135deg, #38d367, #1c8a3f);
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+    }
+
+    .brand h1 { font-size: 20px; font-weight: 800; }
+    .brand p { font-size: 12px; color: var(--muted); }
+
+    .card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .card-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+    .hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+    .coords-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .coord-box {
+      background: #0b0f13;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 12px;
+    }
+
+    .coord-box span { display: block; color: var(--muted); font-size: 11px; }
+    .coord-box strong { font-family: monospace; direction: ltr; display: inline-block; }
+
+    label { display: block; font-size: 12px; margin-bottom: 5px; font-weight: 600; }
+
+    input, select {
+      width: 100%;
+      background: #0b0f13;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 13px;
+      margin-bottom: 10px;
+      outline: none;
+    }
+
+    input:focus, select:focus { border-color: var(--accent); }
+
+    .btn-primary {
+      width: 100%;
+      background: var(--accent);
+      color: #081c0e;
+      border: none;
+      border-radius: 10px;
+      padding: 13px;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .btn-primary:disabled {
+      background: #2b3640;
+      color: #6b7a8c;
+      cursor: not-allowed;
+    }
+
+    .status {
+      font-size: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(56, 211, 103, 0.1);
+      border: 1px solid rgba(56, 211, 103, 0.3);
+      color: #b7f5c8;
+      display: none;
+      line-height: 1.6;
+    }
+
+    #map { flex: 1; height: 100%; z-index: 1; }
+
+    @media (max-width: 768px) {
+      body { flex-direction: column-reverse; }
+      .sidebar { width: 100%; height: 52vh; border-left: none; border-top: 1px solid var(--border); }
+      #map { height: 48vh; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">⛏️</div>
+      <div>
+        <h1>Map2MC</h1>
+        <p>تحويل موقع حقيقي إلى عالم ماين كرافت</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">1. تحديد المنطقة</div>
+      <p class="hint">استخدم أداة رسم المستطيل على الخريطة لتحديد منطقة صغيرة أو حي للتجربة.</p>
+      <div class="coords-grid">
+        <div class="coord-box"><span>شمال</span><strong id="north">--</strong></div>
+        <div class="coord-box"><span>جنوب</span><strong id="south">--</strong></div>
+        <div class="coord-box"><span>شرق</span><strong id="east">--</strong></div>
+        <div class="coord-box"><span>غرب</span><strong id="west">--</strong></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">2. خيارات التوليد</div>
+      <label for="terrain">التضاريس ثلاثية الأبعاد</label>
+      <select id="terrain">
+        <option value="true">مفعّل</option>
+        <option value="false">معطّل</option>
+      </select>
+
+      <label for="landCover">الغطاء النباتي</label>
+      <select id="landCover">
+        <option value="true">مفعّل</option>
+        <option value="false">معطّل</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="card-title">3. إعدادات GitHub Actions</div>
+      <label for="ghOwner">اسم المستخدم أو المنظمة (Owner)</label>
+      <input id="ghOwner" type="text" placeholder="مثال: your-username" />
+
+      <label for="ghRepo">اسم المستودع (Repo)</label>
+      <input id="ghRepo" type="text" placeholder="مثال: map-to-minecraft" />
+
+      <label for="ghToken">Fine-grained Token (صلاحية Actions: Read & Write)</label>
+      <input id="ghToken" type="password" placeholder="github_pat_..." />
+      <p class="hint">يُحفظ محلياً في متصفحك فقط؛ لا تشارك رابطاً يحتوي على Token مع الآخرين.</p>
+    </div>
+
+    <button id="generateBtn" class="btn-primary" disabled>تشغيل التوليد على GitHub</button>
+    <div id="statusBox" class="status"></div>
+  </aside>
+
+  <main id="map"></main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+  <script>
+    const map = L.map('map').setView([34.8021, 38.9968], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+
+    const drawnItems = new L.FeatureGroup();
+    map.addLayer(drawnItems);
+
+    const drawControl = new L.Control.Draw({
+      draw: {
+        polygon: false,
+        polyline: false,
+        circle: false,
+        marker: false,
+        circlemarker: false,
+        rectangle: { shapeOptions: { color: '#38d367', weight: 3, fillOpacity: 0.2 } }
+      },
+      edit: { featureGroup: drawnItems, remove: true }
+    });
+    map.addControl(drawControl);
+
+    let selectedBounds = null;
+    const btn = document.getElementById('generateBtn');
+    const statusBox = document.getElementById('statusBox');
+
+    ['ghOwner', 'ghRepo', 'ghToken'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (localStorage.getItem(id)) el.value = localStorage.getItem(id);
+      el.addEventListener('input', () => localStorage.setItem(id, el.value.trim()));
+    });
+
+    function setBounds(bounds) {
+      document.getElementById('north').textContent = bounds.getNorth().toFixed(5);
+      document.getElementById('south').textContent = bounds.getSouth().toFixed(5);
+      document.getElementById('east').textContent = bounds.getEast().toFixed(5);
+      document.getElementById('west').textContent = bounds.getWest().toFixed(5);
+      selectedBounds = bounds;
+      btn.disabled = false;
+    }
+
+    map.on(L.Draw.Event.CREATED, (e) => {
+      drawnItems.clearLayers();
+      drawnItems.addLayer(e.layer);
+      setBounds(e.layer.getBounds());
+    });
+
+    map.on(L.Draw.Event.DELETED, () => {
+      selectedBounds = null;
+      btn.disabled = true;
+      ['north', 'south', 'east', 'west'].forEach((id) => {
+        document.getElementById(id).textContent = '--';
+      });
+    });
+
+    btn.addEventListener('click', async () => {
+      if (!selectedBounds) return;
+      const owner = document.getElementById('ghOwner').value.trim();
+      const repo = document.getElementById('ghRepo').value.trim();
+      const token = document.getElementById('ghToken').value.trim();
+      const bbox = `${selectedBounds.getSouth().toFixed(5)},${selectedBounds.getWest().toFixed(5)},${selectedBounds.getNorth().toFixed(5)},${selectedBounds.getEast().toFixed(5)}`;
+      const terrain = document.getElementById('terrain').value;
+      const landCover = document.getElementById('landCover').value;
+
+      statusBox.style.display = 'block';
+      if (!owner || !repo || !token) {
+        statusBox.innerHTML = `أدخل <strong>Owner</strong> و<strong>Repo</strong> و<strong>Token</strong> أولاً.<br>الإحداثيات: <code>${bbox}</code>`;
+        return;
+      }
+
+      btn.disabled = true;
+      statusBox.innerHTML = 'جاري إرسال طلب التشغيل إلى GitHub Actions...';
+
+      try {
+        const res = await fetch(
+          `https://api.github.com/repos/${owner}/${repo}/actions/workflows/generate-world.yml/dispatches`,
+          {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': `Bearer ${token}`,
+              'X-GitHub-Api-Version': '2022-11-28',
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              ref: 'main',
+              inputs: { bbox, terrain, land_cover: landCover }
+            })
+          }
+        );
+
+        if (res.status === 204) {
+          statusBox.innerHTML = `تم إرسال الطلب بنجاح.<br>الإحداثيات: <code>${bbox}</code><br>افتح تبويب <strong>Actions</strong> في المستودع لمتابعة التنفيذ وتنزيل الملف من <strong>Artifacts</strong>.`;
+        } else {
+          const err = await res.json().catch(() => ({}));
+          statusBox.innerHTML = `تعذّر التشغيل (${res.status}): ${err.message || 'تحقق من البيانات والملف generate-world.yml'}`;
+        }
+      } catch (e) {
+        statusBox.innerHTML = `خطأ في الشبكة: ${e.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
